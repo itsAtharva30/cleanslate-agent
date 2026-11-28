@@ -91,6 +91,29 @@ class FrequentShape(_ProfileBase):
     count: NonNegativeInt
 
 
+class DateFormatEvidence(_ProfileBase):
+    """One date-like shape, with order evidence for day/month shapes."""
+
+    shape: ShortText
+    count: NonNegativeInt
+    day_first: NonNegativeInt = 0
+    month_first: NonNegativeInt = 0
+    ambiguous: NonNegativeInt = 0
+    impossible: NonNegativeInt = 0
+
+
+class LooksLikeSummary(_ProfileBase):
+    """Text cells that resemble numbers or dates (the cells stay text)."""
+
+    n_text: NonNegativeInt
+    n_number_like: NonNegativeInt = 0
+    n_leading_zero: NonNegativeInt = 0
+    n_date_like: NonNegativeInt = 0
+    date_formats: list[DateFormatEvidence] = Field(
+        default_factory=list, max_length=MAX_TOP_VALUES
+    )
+
+
 class ColumnProfile(_ProfileBase):
     position: NonNegativeInt
     name: ShortText
@@ -102,6 +125,7 @@ class ColumnProfile(_ProfileBase):
     numeric: NumericSummary | None = None
     dates: DateSummary | None = None
     text: TextSummary | None = None
+    looks_like: LooksLikeSummary | None = None
     top_values: list[FrequentValue] = Field(
         default_factory=list, max_length=MAX_TOP_VALUES
     )
