@@ -39,3 +39,11 @@ class CopyMismatchError(IntegrityError):
 
 class OriginalModifiedError(IntegrityError):
     """The original file's hash changed during the run."""
+
+
+class InvalidRunError(CleanSlateError):
+    """The run folder, its manifest or its input copy is missing or unusable."""
+
+
+class CopyChangedError(IntegrityError):
+    """The copy's hash differs from the one the manifest recorded at ingest."""
