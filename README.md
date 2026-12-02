@@ -3,9 +3,9 @@
 An agent that turns dirty Excel datasets into clean, color-coded, print-ready
 workbooks, with a full change log and insights.
 
-> **Status:** early development. Stage 0 (foundation) and Stage 1 (ingest and
-> original protection) are done. The cleaning pipeline is not built yet. See
-> [docs/progress.md](docs/progress.md).
+> **Status:** early development. Stages 0 to 2 (foundation, ingest and
+> original protection, profiling) are done. Anomaly detection and cleaning are
+> not built yet. See [docs/progress.md](docs/progress.md).
 
 ## Planned workflow
 
@@ -70,6 +70,50 @@ check failed (the original changed or the copy differs).
 The package also declares a `cleanslate` console command. Some Windows setups
 block the launcher it generates (Application Control), so `python -m
 cleanslate` is the form that always works.
+
+## Using it (Stage 2: profile)
+
+Stage 2 describes the data in an ingested run. It does not change or clean
+anything.
+
+```powershell
+python -m cleanslate profile data\runs\<run folder>
+```
+
+Use a folder created by `ingest`. The command checks that the run has a valid
+`manifest.json` and that the copy in `input\` still matches the hash recorded
+there, finds the table in each sheet (title rows above the header are skipped),
+profiles every column and writes `profile.json` beside the manifest. The
+original file and `manifest.json` are never touched, and running it again
+gives identical bytes.
+
+Per column, the profile records: how many cells of each kind (integer,
+floating, boolean, date, text, empty, whitespace), the distinct count, numeric
+and date summaries, text length, spacing and case counts, the most frequent
+values and value shapes, whether text looks like numbers or dates (the cells
+stay text), and a few sample values. Per sheet it records the header row, the
+data rows and the exact duplicate rows. It only describes: deciding what is
+wrong is Stage 3.
+
+Privacy: columns that look like personal data (a header such as name or email,
+or email-shaped or phone-shaped values) are flagged. For a flagged column the
+profile keeps counts and the reasons only: no frequent values, no shapes, no
+numeric or date summaries, and the samples are masked (every letter and digit
+becomes `*`). This detector is a heuristic, not a guarantee. For columns that
+are not flagged, `profile.json` does contain short real values (up to 10
+frequent values and 5 samples, each clipped to 100 characters), so treat the
+file like your data and do not share it blindly. The terminal summary prints
+counts and names only.
+
+Exit codes: `0` success, `1` unusable run folder (missing, no valid manifest,
+or no input copy), `2` wrong usage, `3` the input copy no longer matches its
+recorded hash.
+
+Limits: at most 1000 distinct values are tracked per column (a column that
+reaches this is marked as capped), and the duplicate-row count is skipped above
+200,000 data rows. To time the pipeline on a large synthetic workbook, run
+`python scripts/time_profile.py`. On the author's machine, one run with 50,000
+rows took about 15 s to ingest and 18 s to profile.
 
 ## Sample data
 
