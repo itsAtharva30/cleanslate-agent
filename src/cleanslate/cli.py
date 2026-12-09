@@ -2,6 +2,7 @@
 
     python -m cleanslate ingest <file.xlsx> [--runs-dir DIR]
     python -m cleanslate profile <run-folder>
+    python -m cleanslate detect <run-folder>
 
 Exit codes:
     0  success
@@ -13,10 +14,12 @@ Any other exception is a bug and shows its traceback.
 
 import argparse
 import sys
+from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 
 from cleanslate import __version__
+from cleanslate.detection.runner import detect_run
 from cleanslate.errors import CleanSlateError, IntegrityError
 from cleanslate.ingest import ingest
 from cleanslate.profiling.runner import profile_run
@@ -78,6 +81,26 @@ def _profile_command(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _detect_command(args: argparse.Namespace) -> int:
+    try:
+        result = detect_run(args.run_dir)
+    except CleanSlateError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_INTEGRITY if isinstance(exc, IntegrityError) else EXIT_ERROR
+
+    report = result.report
+    counts = Counter(a.kind.value for a in report.anomalies)
+    print(f"Run folder: {args.run_dir.resolve()}")
+    print(f"Report:     {result.anomalies_path.resolve()}")
+    print(f"Findings:   {len(report.anomalies)}")
+    for kind in sorted(counts):
+        print(f"  - {kind}: {counts[kind]}")
+    print(f"Warnings:   {len(report.warnings)}")
+    for warning in report.warnings:
+        print(f"  - {warning}")
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="cleanslate",
@@ -117,6 +140,20 @@ def build_parser() -> argparse.ArgumentParser:
         "run_dir", type=Path, help="path to a run folder created by 'ingest'"
     )
     profile_parser.set_defaults(handler=_profile_command)
+    detect_parser = commands.add_parser(
+        "detect",
+        help="find anomalies in an ingested run and write anomalies.json",
+        description=(
+            "Check that the run's input copy still matches its recorded hash, "
+            "run every detector on every sheet and write anomalies.json into "
+            "the run folder. Nothing is fixed: detectors only report. The "
+            "original file and manifest.json are never modified."
+        ),
+    )
+    detect_parser.add_argument(
+        "run_dir", type=Path, help="path to a run folder created by 'ingest'"
+    )
+    detect_parser.set_defaults(handler=_detect_command)
     return parser
 
 

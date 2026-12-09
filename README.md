@@ -3,9 +3,9 @@
 An agent that turns dirty Excel datasets into clean, color-coded, print-ready
 workbooks, with a full change log and insights.
 
-> **Status:** early development. Stages 0 to 2 (foundation, ingest and
-> original protection, profiling) are done. Anomaly detection and cleaning are
-> not built yet. See [docs/progress.md](docs/progress.md).
+> **Status:** early development. Stages 0 to 3 (foundation, ingest and
+> original protection, profiling, anomaly detection) are done. Cleaning is not
+> built yet. See [docs/progress.md](docs/progress.md).
 
 ## Planned workflow
 
@@ -115,6 +115,83 @@ reaches this is marked as capped), and the duplicate-row count is skipped above
 `python scripts/time_profile.py`. On the author's machine, one run with 50,000
 rows took about 15 s to ingest and 18 s to profile.
 
+## Using it (Stage 3: detect)
+
+Stage 3 finds what looks wrong in an ingested run. It only reports: it never
+changes or fixes a cell. Fixing is Stage 4.
+
+```powershell
+python -m cleanslate detect data\runs\<run folder>
+```
+
+Use a folder created by `ingest`. The command checks the manifest and the hash
+of the input copy (the same checks as `profile`), profiles each sheet in
+memory, runs every detector on every sheet that has data rows, and writes
+`anomalies.json` beside the manifest. The terminal prints the report path, the
+total number of findings and the count per kind, never cell values. Running it
+again gives identical bytes, because findings are sorted.
+
+What it detects (kind, proposed color):
+
+| Kind             | Proposed color | What it means                                  |
+|------------------|----------------|------------------------------------------------|
+| missing_value    | Blue           | empty cell in a mostly filled column           |
+| negative_value   | Red            | negative number in a quantity, price or amount |
+| invalid_email    | Red            | text in an email column without a valid shape  |
+| impossible_date  | Red            | a date that does not exist on the calendar     |
+| outlier_value    | Orange         | number far outside its column (IQR fences)     |
+| exact_duplicate  | Purple         | row repeating an earlier row in every field    |
+| near_duplicate   | Purple         | row equal to an earlier one ignoring case and spaces |
+| category_variant | Yellow         | spelling differs from the most common spelling |
+| date_format      | Yellow         | date written differently from most of its column |
+| messy_text       | Yellow         | extra spaces or unusual letter case in free text |
+
+Each finding records the sheet, the 0-based grid row and column, the column
+name, the kind, a rule id, a fixed explanation, a confidence (high, medium or
+low), and for duplicates the earlier row it repeats. Color is not stored: it is
+derived from the kind, and `cleanslate.detection.resolve` picks one winning
+color per cell when several findings overlap (red, then blue, then orange, then
+yellow). All findings are kept, even when they overlap.
+
+Privacy: a finding's `value` is capped at 100 characters. It is masked (every
+letter and digit becomes `*`) for columns the profile flags as personal data
+and always for email columns. Explanations are fixed templates and never
+contain cell content. Duplicate findings are row-level and carry no value. For
+other columns `anomalies.json` does contain short real values, so treat the
+file like your data.
+
+Thresholds (minimum column size, outlier factor, name hints for the negative
+check, and so on) are named parameters in the detector modules, not hidden
+numbers. A detector stays silent when a column is too small or too uniform to
+judge.
+
+Exit codes are the same as `profile`: `0` success, `1` unusable run folder,
+`2` wrong usage, `3` the input copy no longer matches its recorded hash.
+
+Evaluation: against the generated sample, one command compares the report with
+the ground-truth file and prints precision and recall per kind, with the exact
+missed and extra cells:
+
+```powershell
+python scripts/evaluate_detection.py data\runs\<run folder>
+```
+
+On the sample (74 findings), eight kinds score 1.00 for both precision and
+recall. Two known gaps are documented, not hidden:
+
+- Country codes such as `JP` and `IN` are not recognized as variants of
+  `Japan` and `India` (recall 0.75 for category variants). That needs a lookup
+  list.
+- Four near-duplicate customers also have messy text, so messy-text precision
+  is 0.67. They are real findings that the truth file lists under
+  near_duplicate.
+
+These numbers come from one synthetic file made by the author's generator, so
+they show that the detectors do what they were designed to do, not how they
+will perform on other files. Impossible dates are checked by the detector, but
+the Stage 2 profile only counts shapes, so its `impossible` count does not
+catch them.
+
 ## Sample data
 
 ```powershell
@@ -126,7 +203,8 @@ Writes `data\samples\messy_orders.xlsx`, a deliberately dirty workbook, and
 (sheet, row, column, color category and kind). Both are git-ignored. The data
 is repeatable for a given `--seed`, but the `.xlsx` bytes are not, because
 Excel files embed their save time, so compare cell values and never file
-hashes.
+hashes. The truth file is used only by tests and by
+`scripts/evaluate_detection.py`; no detector reads it.
 
 ## Development
 
